@@ -1,10 +1,10 @@
-# siga-cli v0.2.0 — unreleased
+# siga-cli v0.2.0 — 2026-12-17
 
-## Three checks, each of which moves a verdict on the bundled example log
+## Three checks and a decision card, each of which moves a verdict on the bundled example log
 
 Every number below comes from `siga-audit/examples/plant_sample.csv`, a synthetic
-1,500-trade log shipped in this repo. Four commands, and you have reproduced the
-whole release note — no log here is one we cannot show you.
+1,500-trade log shipped in this repo. The commands below reproduce the whole
+release note — no log here is one we cannot show you.
 
 1. **Cost now enters the verdict.** `--cost` / `--cost-bps` used to append a line
    to the reasons and judge the verdict on gross: `--cost 1.0` — a per-trade cost
@@ -28,13 +28,17 @@ whole release note — no log here is one we cannot show you.
    FAIL there rules out anything larger than 30/trade and *nothing* smaller.
    Without it, a FAIL is a claim about the market; with it you learn whether the
    verdict was ever capable of seeing what it says it did not find.
+4. **`siga-card`: pre-register the decision.** Freeze direction, thesis,
+   invalidation and target before entry, then export settled cards to
+   `siga audit`. The verdict is judged against what you actually committed
+   to — not what you remember deciding after the P&L arrived.
 
 Also: a p-value below 1e-4 now prints as `<0.0001` in the verdict reasons instead
 of `0.0000`, and `docs/demo.gif` is generated from live CLI output by
 `docs/make_demo.py` — the demo can no longer drift from the release it advertises.
 
-Tests: 195 → 210 passing across all seven packages (1 pre-existing skip in
-siga-connect), on Python 3.12.
+Tests: 226 passed, 1 pre-existing skip across all eight packages on Python 3.12;
+CI also runs the full suite on Python 3.11.
 BREAKING: verdicts on the same input can differ from v0.1.0 — see rule 1.
 
 # siga-cli v0.1.0 — 2026-10-14
@@ -119,15 +123,21 @@ pytest siga-common siga-core siga-book siga-trail siga-audit siga-briefing siga-
 
 ## What's next
 
-The audit engine will stay small and opinionated. Upcoming work is tracked in
-private milestones, but the public surface will only expand when a new check
-has killed a real strategy first.
+The audit engine will stay small and opinionated. v0.3.0 is scoped as
+**path-aware truth**: intrabar fill validation (no close-only TP/SL fills),
+selection-bias accounting for the searches behind a backtest, layered
+`raw → execution → net` economics, and deterministic verdict receipts.
+
+The public surface will only expand when a new check has killed a real
+strategy first. That is the gate.
 
 ## Changelog
 
-- **v0.2.0** (unreleased) — cost enters the verdict (BREAKING: the same log can
+- **v0.2.0** (2026-12-17) — cost enters the verdict (BREAKING: the same log can
   verdict differently than v0.1.0), `--cluster-days` / `--min-days` judge the
-  UTC day instead of the ticket, and `--plant` reports the smallest planted edge
-  a log can prove. New files: `siga_audit/plant.py`, `examples/plant_sample.csv`.
+  UTC day instead of the ticket, `--plant` reports the smallest planted edge a
+  log can prove, and `siga-card` adds pre-registered decision cards exported to
+  `siga audit`. New files: `siga_audit/plant.py`, `examples/plant_sample.csv`,
+  and the `siga-card` package. 226 passed, 1 skipped.
 - **v0.1.0** (2026-10-14) — Initial release. `siga audit` command, portfolio
   management, data connectors (Binance, Dune, Helius), seven packages, 192 tests.
