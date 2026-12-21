@@ -17,10 +17,10 @@ Public (no API key):
 
 - `GET /healthz` — health and endpoint list
 - `GET /openapi.json`, `GET /llms.txt`, `GET /agents.md` — discovery docs
-- `POST /v1/vibe` — plain-language idea → verdict (keyless, rate-limited: 8/IP/day, 300/day global)
+- `POST /v1/vibe` — plain-language idea → verdict (keyless, rate-limited: 8/IP/day, 300/day global; 64KB body cap; deterministic spec cache)
 - `GET /v1/vibe/symbols` — symbols with daily-bar data
 - `POST /v1/receipts/verify` — verify a receipt hash
-- `GET /v1/claim-status`, `GET /v1/claim` — purchase claim flow
+- `GET /v1/claim-status`, `GET /v1/claim` — purchase claim flow (`/v1/claim` is GET-only; POST returns 405)
 
 Paid (API key via `Authorization: Bearer <key>` or `X-API-Key: <key>`; $49 Pro key = 50 audits + 200 diagnoses/month):
 
@@ -42,9 +42,19 @@ curl -s https://api.siga.c1.run/v1/vibe \
 ```
 
 Response: `verdict`, `explanation`, `receipt.receipt_sha256`, `spec`, `backtest`, `gates`, `reasons`.
+`declared_m` is an integer 1–10 (absent/null defaults to 1; explicit 0 or negative returns 400 `invalid_request`). If the rules produce zero trades, `ok` is false and `verdict` is null.
 
 The pipeline: idea → constrained JSON DSL (no code, no lookahead) → deterministic daily-bar
 backtest (26 bp round-trip costs, one position at a time) → `siga.audit` verdict + receipt.
+The translated spec is cached per normalized (idea, symbol, translator version), so repeating
+an idea returns the same spec and fills/PnL. Responses carry `X-RateLimit-Limit`,
+`X-RateLimit-Remaining`, `X-RateLimit-Reset`; 429 adds `Retry-After` (seconds to UTC midnight).
+
+### Errors and limits
+
+- JSON bodies are capped at 64KB (256KB for `/v1/audits` and `/v1/diagnose`); larger requests return 413 `payload_too_large`.
+- HTTP errors (400/401/404/405/413/429) use `{"detail":{"error":{"code":"...","message":"..."}}}`; 405 includes `Allow`, 429 includes `Retry-After`.
+- `/v1/vibe` is keyless; API keys are only for `/v1/audits`, `/v1/diagnose`, `/v1/usage`, and `/v1/audits/{run_id}`.
 
 ### 2. Audit an existing backtest (bring your own trades)
 
@@ -85,6 +95,7 @@ deflated Sharpe / Benjamini-Yekutieli / permutation p < 0.05.
 
 ## Tools
 
-- MCP server: `/home/ubuntu/siga-pro/mcp/siga_mcp.py` (stdio; run with `/usr/bin/python3`; tools `siga_vibe`, `siga_audit`, `siga_verify_receipt`, `siga_usage`; env `SIGA_API_URL`, `SIGA_API_KEY`).
-- Server binary (self-hosted): `/home/ubuntu/siga-pro/siga` (e.g. `siga serve --host 127.0.0.1 --port 8900`).
+- MCP server: `/home/ubuntu/siga-pro/mcp/siga_mcp.py` (stdio; run with `/usr/bin/python3`; tools `siga_vibe`, `siga_symbols`, `siga_audit`, `siga_verify_receipt`, `siga_usage`; env `SIGA_API_URL`, `SIGA_API_KEY`).
+- Server binary (self-hosted): `/home/ubuntu/siga-pro/siga` (e.g. `SIGA_PRO_DB=/var/lib/siga/pro.db siga serve --host 127.0.0.1 --port 8900`; `SIGA_PRO_DB` sets the SQLite database path).
+- Repo examples: `examples/curl_quickstart.sh`, `examples/python_quickstart.py`, `examples/mcp_config.json`.
 - Site: https://siga.c1.run · page: https://api.siga.c1.run/vibe

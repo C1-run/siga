@@ -3,6 +3,7 @@
 
 Exposes siga pro's verdict-as-a-service to any MCP-capable agent:
   - siga_vibe            natural-language idea -> deterministic backtest -> verdict
+  - siga_symbols         list symbols with daily-bar data available to siga_vibe
   - siga_audit           audit a pnl_series / trades payload -> signed verdict + receipt
   - siga_verify_receipt  verify a receipt hash
   - siga_usage           check quota for your API key
@@ -42,6 +43,11 @@ TOOLS = [
         },
     },
     {
+        "name": "siga_symbols",
+        "description": "List symbols with daily-bar data available to siga_vibe (public, no key needed).",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
         "name": "siga_audit",
         "description": (
             "Run the siga.audit verdict engine on a backtest result: supply either `pnl_series` (net PnL per trade) "
@@ -78,8 +84,56 @@ TOOLS = [
 ]
 
 
+def _rate_limit(headers: Any) -> Dict[str, Any]:
+    if headers is None:
+        return {}
+    out: Dict[str, Any] = {}
+    for src, dst in (
+        ("X-RateLimit-Limit", "limit"),
+        ("X-RateLimit-Remaining", "remaining"),
+        ("X-RateLimit-Reset", "reset"),
+        ("Retry-After", "retry_after"),
+    ):
+        val = headers.get(src)
+        if val is not None:
+            out[dst] = val
+    return out
+
+
+def _error_payload(status: int, raw: bytes, headers: Any) -> str:
+    try:
+        detail = json.loads(raw.decode("utf-8"))
+    except Exception:
+        detail = None
+    code = None
+    message = None
+    if isinstance(detail, dict):
+        err = detail.get("detail") if isinstance(detail.get("detail"), dict) else detail
+        if isinstance(err, dict) and isinstance(err.get("error"), dict):
+            code = err["error"].get("code")
+            message = err["error"].get("message")
+        elif isinstance(err, dict):
+            code = err.get("code")
+            message = err.get("message")
+        if message is None:
+            message = json.dumps(detail, ensure_ascii=False)[:400]
+    payload: Dict[str, Any] = {
+        "ok": False,
+        "status": status,
+        "error": {"code": code or f"http_{status}", "message": message or f"HTTP {status}"},
+    }
+    rl = _rate_limit(headers)
+    if rl:
+        payload["rate_limit"] = rl
+    return json.dumps(payload, ensure_ascii=False)
+
+
 def _http(method: str, path: str, body: Any = None, auth: bool = False, timeout: float = 120.0) -> Any:
-    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": "siga-mcp/0.1 (+https://github.com/C1-run/siga)",
+    }
     if auth:
         if not API_KEY:
             raise RuntimeError("SIGA_API_KEY is not set in the MCP server environment")
@@ -88,13 +142,13 @@ def _http(method: str, path: str, body: Any = None, auth: bool = False, timeout:
     req = urllib.request.Request(API_URL + path, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+            return json.loads(resp.read().decode("utf-8")), _rate_limit(resp.headers)
     except urllib.error.HTTPError as e:
         try:
-            detail = json.loads(e.read().decode("utf-8"))
+            raw = e.read()
         except Exception:
-            detail = {"error": f"HTTP {e.code}"}
-        raise RuntimeError(json.dumps(detail)[:500]) from e
+            raw = b""
+        raise RuntimeError(_error_payload(e.code, raw, e.headers)) from e
 
 
 def _call_tool(name: str, args: Dict[str, Any]) -> str:
@@ -104,7 +158,7 @@ def _call_tool(name: str, args: Dict[str, Any]) -> str:
             payload["symbol"] = args["symbol"]
         if args.get("declared_m") is not None:
             payload["declared_m"] = int(args["declared_m"])
-        res = _http("POST", "/v1/vibe", payload)
+        res, rl = _http("POST", "/v1/vibe", payload)
         if not res.get("ok"):
             return json.dumps({"ok": False, "error": res.get("error"), "explanation": res.get("explanation")}, ensure_ascii=False)
         out = {
@@ -113,24 +167,31 @@ def _call_tool(name: str, args: Dict[str, Any]) -> str:
             "receipt": res.get("receipt"),
             "hypothesis_id": res.get("hypothesis_id"),
             "declared_m": res.get("declared_m"),
+            "trades_count": res.get("trades_count"),
             "spec": res.get("spec"),
             "backtest": res.get("backtest"),
             "gates": res.get("gates"),
             "reasons": res.get("reasons"),
         }
+        if rl:
+            out["rate_limit"] = rl
         return json.dumps(out, ensure_ascii=False, indent=1)
+
+    if name == "siga_symbols":
+        res, _ = _http("GET", "/v1/vibe/symbols")
+        return json.dumps(res, ensure_ascii=False, indent=1)
 
     if name == "siga_audit":
         payload = {k: args[k] for k in ("hypothesis_id", "family", "pnl_series", "trades", "span_days", "declared_m", "cost_basis") if k in args}
-        res = _http("POST", "/v1/audits", payload, auth=True)
+        res, _ = _http("POST", "/v1/audits", payload, auth=True)
         return json.dumps(res, ensure_ascii=False, indent=1)
 
     if name == "siga_verify_receipt":
-        res = _http("POST", "/v1/receipts/verify", {"document": args.get("document")})
+        res, _ = _http("POST", "/v1/receipts/verify", {"document": args.get("document")})
         return json.dumps(res, ensure_ascii=False, indent=1)
 
     if name == "siga_usage":
-        res = _http("GET", "/v1/usage", auth=True)
+        res, _ = _http("GET", "/v1/usage", auth=True)
         return json.dumps(res, ensure_ascii=False, indent=1)
 
     raise RuntimeError(f"unknown tool: {name}")

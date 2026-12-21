@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "siga": {
+      "command": "python3",
+      "args": ["/path/to/siga/mcp/siga_mcp.py"],
+      "env": {
+        "SIGA_API_URL": "https://api.siga.c1.run",
+        "SIGA_API_KEY": "siga_..."
+      }
+    }
+  }
+}

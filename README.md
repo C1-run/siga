@@ -261,16 +261,24 @@ siga audit --from binance --symbol BTCUSDT --api-key $KEY --api-secret $SECRET
 
 ## Hosted API and AI agents
 
-The same verdict engine runs as a hosted API at **https://api.siga.c1.run** ($49/mo Pro key = 50 audits + 200 diagnoses per month; free tier 3 audits / 20 diagnoses; `POST /v1/vibe` is keyless, rate-limited 8/IP/day + 300/day global).
+The same verdict engine runs as a hosted API at **https://api.siga.c1.run** ($49/mo Pro key = 50 audits + 200 diagnoses per month; free tier 3 audits / 20 diagnoses; `POST /v1/vibe` is keyless, rate-limited 8/IP/day + 300/day global). Paid endpoints accept `Authorization: Bearer siga_...` or `X-API-Key: siga_...`; `/v1/vibe` and `/v1/receipts/verify` need no key, and `/v1/claim` is `GET`-only (POST returns 405).
 
-- `GET https://api.siga.c1.run/openapi.json` — OpenAPI 3.1 spec (10 endpoints)
+- `GET https://api.siga.c1.run/openapi.json` — OpenAPI 3.1 spec (10 documented paths)
 - `GET https://api.siga.c1.run/llms.txt` — plain-text brief for LLMs
 - `GET https://api.siga.c1.run/agents.md` — step-by-step agent instructions with curl examples
 - `GET https://api.siga.c1.run/vibe` — browser UI: plain-language idea -> deterministic backtest -> verdict + verifiable receipt
 
+Behavior to know:
+
+- **Request limits:** JSON bodies are capped at 64KB (256KB for `/v1/audits` and `/v1/diagnose`); larger bodies return 413 `payload_too_large`.
+- **Error envelope:** HTTP errors (400/404/405/413/429/401) use `{"detail":{"error":{"code":"...","message":"..."}}}`; 405 includes `Allow`, 429 includes `Retry-After`.
+- **Rate limits:** `/v1/vibe` responses carry `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` (Unix seconds to next UTC midnight); 429 adds `Retry-After`. The translated spec is cached per normalized `(idea, symbol, translator version)`, so repeating an idea returns the same spec and fills/PnL.
+- **`declared_m`:** integer 1..10 (default 1). On `/v1/vibe`, explicit `0` or negative returns 400 `invalid_request` (absent/null defaults to 1); on `/v1/audits`, values above 10 yield `REFUSED_UNREGISTERED`.
+- **Self-hosting:** the server binary reads its SQLite path from `SIGA_PRO_DB` (e.g. `SIGA_PRO_DB=/var/lib/siga/pro.db siga serve --host 127.0.0.1 --port 8900`).
+
 **Use from an AI agent (Claude Desktop / Claude Code / Cursor / opencode / any MCP client):**
 
-The stdio MCP server lives at [`mcp/siga_mcp.py`](mcp/siga_mcp.py) (Python 3 stdlib only, no dependencies). Tools: `siga_vibe`, `siga_audit`, `siga_verify_receipt`, `siga_usage`.
+The stdio MCP server lives at [`mcp/siga_mcp.py`](mcp/siga_mcp.py) (Python 3 stdlib only, no dependencies). Tools: `siga_vibe`, `siga_symbols`, `siga_audit`, `siga_verify_receipt`, `siga_usage`.
 
 ```json
 {
@@ -290,6 +298,8 @@ The stdio MCP server lives at [`mcp/siga_mcp.py`](mcp/siga_mcp.py) (Python 3 std
 `SIGA_API_KEY` is optional for `siga_vibe` and `siga_verify_receipt`; `siga_audit` and `siga_usage` need a key (`Authorization: Bearer siga_...` or `X-API-Key: siga_...`).
 
 **Agent skill / instructions:** [`skill/SKILL.md`](skill/SKILL.md) describes when to call the hosted API, the verdict vocabulary (`PASS_FORWARD_VERIFIED` / `INCONCLUSIVE_SAMPLE` / `FAIL_*`), and the honesty rules (count every variant in `declared_m`; a FAIL or INCONCLUSIVE is the useful answer).
+
+**Runnable examples:** [`examples/`](examples/) has `curl_quickstart.sh`, `python_quickstart.py` (stdlib only), `mcp_config.json`, and a short README.
 
 ---
 
