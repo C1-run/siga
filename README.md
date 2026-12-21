@@ -259,6 +259,40 @@ siga audit --from binance --symbol BTCUSDT --api-key $KEY --api-secret $SECRET
 
 ---
 
+## Hosted API and AI agents
+
+The same verdict engine runs as a hosted API at **https://api.siga.c1.run** ($49/mo Pro key = 50 audits + 200 diagnoses per month; free tier 3 audits / 20 diagnoses; `POST /v1/vibe` is keyless, rate-limited 8/IP/day + 300/day global).
+
+- `GET https://api.siga.c1.run/openapi.json` — OpenAPI 3.1 spec (10 endpoints)
+- `GET https://api.siga.c1.run/llms.txt` — plain-text brief for LLMs
+- `GET https://api.siga.c1.run/agents.md` — step-by-step agent instructions with curl examples
+- `GET https://api.siga.c1.run/vibe` — browser UI: plain-language idea -> deterministic backtest -> verdict + verifiable receipt
+
+**Use from an AI agent (Claude Desktop / Claude Code / Cursor / opencode / any MCP client):**
+
+The stdio MCP server lives at [`mcp/siga_mcp.py`](mcp/siga_mcp.py) (Python 3 stdlib only, no dependencies). Tools: `siga_vibe`, `siga_audit`, `siga_verify_receipt`, `siga_usage`.
+
+```json
+{
+  "mcpServers": {
+    "siga": {
+      "command": "python3",
+      "args": ["/path/to/siga/mcp/siga_mcp.py"],
+      "env": {
+        "SIGA_API_URL": "https://api.siga.c1.run",
+        "SIGA_API_KEY": "siga_..."
+      }
+    }
+  }
+}
+```
+
+`SIGA_API_KEY` is optional for `siga_vibe` and `siga_verify_receipt`; `siga_audit` and `siga_usage` need a key (`Authorization: Bearer siga_...` or `X-API-Key: siga_...`).
+
+**Agent skill / instructions:** [`skill/SKILL.md`](skill/SKILL.md) describes when to call the hosted API, the verdict vocabulary (`PASS_FORWARD_VERIFIED` / `INCONCLUSIVE_SAMPLE` / `FAIL_*`), and the honesty rules (count every variant in `declared_m`; a FAIL or INCONCLUSIVE is the useful answer).
+
+---
+
 ## Roadmap
 
 Released in v0.2.0:
